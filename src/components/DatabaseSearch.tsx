@@ -104,7 +104,7 @@ export const DatabaseSearch: React.FC<DatabaseSearchProps> = ({ onSwitchToSheetM
 
   const gerarCitacaoABNT = (doc: DocumentoHistorico) => {
     const ano = doc.ano || 's.d.';
-    return `COMARCA DE MACHADO (MG). ${doc.cartorioOuParoquia}. ${doc.tipoDocumento} ref. ${doc.codigoReferencia}. Registro de ${doc.nomeEscravizado}. ${doc.localRegistro}, ${ano}. Acervo Digital da Memória da Escravidão no Brasil - IFSULDEMINAS / Sec. Cultura de Machado.`;
+    return `COMARCA DE MACHADO (MG). ${doc.cartorioOuParoquia}. ${doc.tipoDocumento} ref. ${doc.codigoReferencia}. Registro de ${doc.nomeEscravizado}. ${doc.localRegistro}, ${ano}. Acervo Digital da Memória da Escravidão no Brasil - GPCM / IFSULDEMINAS.`;
   };
 
   const handleCopiarCitacao = (doc: DocumentoHistorico) => {

@@ -23,7 +23,7 @@ apiClient.interceptors.request.use((config) => {
 });
 
 // Armazenamento em memória / localStorage para fallback gracioso
-const STORAGE_KEY = 'memoria_escravidao_documentos_v1';
+const STORAGE_KEY = 'memorias_escravidao_documentos_v1';
 
 function getArmazenamentoLocal(): DocumentoHistorico[] {
   try {
@@ -195,7 +195,7 @@ export const authService = {
         id: 'usr-ifsuldminas-01',
         nome: email.includes('juliano') ? 'Prof. Juliano Gregório' : 'Pesquisador(a) Institucional',
         email,
-        instituicao: 'IFSULDEMINAS Campus Machado / GEH-Sul de Minas',
+        instituicao: 'GPCM - IFSULDEMINAS - Campus Machado.',
         papel: 'Pesquisador',
         token: `jwt_token_${Date.now()}_ifsuldminas_historia`,
       };
