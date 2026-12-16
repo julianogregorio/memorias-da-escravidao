@@ -10,7 +10,7 @@ export const METADADOS_ACERVOS: AcervoPlanilhaMetadata[] = [
     periodo: '1831 – 1888',
     qtdRegistrosEstimada: 1192,
     descricao: 'Autos de inventários post-mortem contendo a descrição, avaliação e quinhões de partilha de pessoas escravizadas na comarca de Pouso Alegre. Conjunto composto por 210 inventários processuais.',
-    citacaoSugerida: 'GREGÓRIO, Juliano de Melo. Economia e riqueza em Pouso Alegre (1831-1888). Dissertação (Mestrado em História) – Universidade Federal de São João del-Rei (UFSJ), São João del-Rei, 2018. Banco de dados adaptado para o Projeto Memória da Escravidão no Brasil (IFSULDEMINAS), 2026.',
+    citacaoSugerida: 'GREGÓRIO, Juliano de Melo. Economia e riqueza em Pouso Alegre (1831-1888). Dissertação (Mestrado em História) – Universidade Federal de São João del-Rei (UFSJ), São João del-Rei, 2018. Banco de dados adaptado para o Projeto Memórias da Escravidão no Brasil (IFSULDEMINAS), 2026.',
     abas: [
       {
         nomeAba: 'Inventariados e Autos',
@@ -33,7 +33,7 @@ export const METADADOS_ACERVOS: AcervoPlanilhaMetadata[] = [
     periodo: '1850 – 1888',
     qtdRegistrosEstimada: 886,
     descricao: 'Registros de partilhas e inventários judiciais da Freguesia de São José do Paraíso (atual Paraisópolis). Conjunto documental composto por 101 inventários processuais.',
-    citacaoSugerida: 'PEREIRA, Viviane Tamíris. Escravidão e família escrava na Freguesia de São José do Paraíso (1850-1888). Dissertação (Mestrado em História) – Universidade Federal de São João del-Rei (UFSJ), São João del-Rei, 2018. Banco de dados adaptado para o Projeto Memória da Escravidão no Brasil (IFSULDEMINAS), 2026.',
+    citacaoSugerida: 'PEREIRA, Viviane Tamíris. Escravidão e família escrava na Freguesia de São José do Paraíso (1850-1888). Dissertação (Mestrado em História) – Universidade Federal de São João del-Rei (UFSJ), São João del-Rei, 2018. Banco de dados adaptado para o Projeto Memórias da Escravidão no Brasil (IFSULDEMINAS), 2026.',
     abas: [
       {
         nomeAba: 'Inventariados e Autos',
@@ -56,7 +56,7 @@ export const METADADOS_ACERVOS: AcervoPlanilhaMetadata[] = [
     periodo: 'Século XIX',
     qtdRegistrosEstimada: 135,
     descricao: 'Livros de notas de compra, venda, permuta e escrituras públicas de alienação de escravizados no município de Machado. Conjunto composto por 73 assentos notariais.',
-    citacaoSugerida: 'PEREIRA, Viviane Tamíris. Velhos livros da Casa de Cultura: digitalização e criação de bancos de dados como estratégia de divulgação de acervos documentais de Machado (MG). Relatório de Iniciação Científica – Instituto Federal do Sul de Minas (IFSULDEMINAS - Campus Machado), 2025. Plataforma Memória da Escravidão no Brasil, 2026.',
+    citacaoSugerida: 'PEREIRA, Viviane Tamíris. Velhos livros da Casa de Cultura: digitalização e criação de bancos de dados como estratégia de divulgação de acervos documentais de Machado (MG). Relatório de Iniciação Científica – Instituto Federal do Sul de Minas (IFSULDEMINAS - Campus Machado), 2025. Plataforma Memórias da Escravidão no Brasil, 2026.',
     abas: [
       {
         nomeAba: 'Escrituras e Negócios',
