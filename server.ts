@@ -1,8 +1,12 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import fs from 'fs';
+import Database from 'better-sqlite3';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import cors from 'cors';
 
 dotenv.config();
 
@@ -11,167 +15,83 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-trocar-em-producao';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@ifsuldeminas.edu.br';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 
+app.use(cors());
 app.use(express.json());
 
-// Banco de dados em memória inicializado no servidor
-interface DocServidor {
-  id: string;
-  codigoReferencia: string;
-  tipoDocumento: string;
-  dataRegistro: string;
-  ano: number;
-  localRegistro: string;
-  comarca: string;
-  cartorioOuParoquia: string;
-  nomeEscravizado: string;
-  idade?: number;
-  sexo?: string;
-  naturalidade?: string;
-  oficio?: string;
-  estadoSaude?: string;
-  valorReis?: string;
-  nomeProprietario: string;
-  papelProprietario: string;
-  nomeOutraParte?: string;
-  observacoesTranscritas: string;
-  fonteArquivistica: string;
-  statusCuradoria: 'Aprovado' | 'Pendente' | 'Em Análise' | 'Rejeitado';
-  pesquisadorResponsavel: string;
-  criadoEm: string;
-  atualizadoEm?: string;
+// Conexão com o banco SQLite
+const dbPath = path.resolve(__dirname, 'acervo.db');
+const db = new Database(dbPath);
+db.pragma('journal_mode = WAL');
+
+// Cria tabela de usuários se não existir
+db.exec(`
+  CREATE TABLE IF NOT EXISTS usuarios (
+    id TEXT PRIMARY KEY,
+    nome TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    senhaHash TEXT NOT NULL,
+    instituicao TEXT DEFAULT 'IFSULDEMINAS Campus Machado / Grupo de Pesquisa em Cultura Material GPCM',
+    papel TEXT CHECK(papel IN ('Coordenador', 'Pesquisador')) NOT NULL DEFAULT 'Pesquisador',
+    ativo INTEGER NOT NULL DEFAULT 1,
+    criadoEm TEXT NOT NULL
+  );
+`);
+
+// Seed automático do Coordenador no primeiro boot
+const totalUsuarios = (db.prepare('SELECT COUNT(*) as c FROM usuarios').get() as { c: number }).c;
+if (totalUsuarios === 0) {
+  const senhaHash = bcrypt.hashSync(ADMIN_PASSWORD, 10);
+  db.prepare(`
+    INSERT INTO usuarios (id, nome, email, senhaHash, instituicao, papel, ativo, criadoEm)
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(
+    'usr-coordenador-01',
+    'Coordenação GPCM',
+    ADMIN_EMAIL.trim().toLowerCase(),
+    senhaHash,
+    'IFSULDEMINAS Campus Machado / Grupo de Pesquisa em Cultura Material GPCM',
+    'Coordenador',
+    new Date().toISOString()
+  );
+  console.log(`✅ Coordenador inicial criado: ${ADMIN_EMAIL}`);
 }
 
-let documentos: DocServidor[] = [
-  {
-    id: 'doc-001',
-    codigoReferencia: 'MCH-INV-1854-001-A',
-    tipoDocumento: 'Inventário Post-Mortem',
-    dataRegistro: '1854-06-18',
-    ano: 1854,
-    localRegistro: 'Vila da Conceição do Machado',
-    comarca: 'Machado (MG)',
-    cartorioOuParoquia: '1º Ofício de Notas e Órfãos',
-    nomeEscravizado: 'Sebastião',
-    idade: 32,
-    sexo: 'Masculino',
-    naturalidade: 'Crioulo de Minas',
-    oficio: 'Lavrador e Carpinteiro de Engenho',
-    estadoSaude: 'Sadio e robusto',
-    valorReis: '1:800$000',
-    nomeProprietario: 'Capitão Joaquim José de Souza e Silva',
-    papelProprietario: 'Inventariado',
-    nomeOutraParte: 'Dona Maria Francisca de Paula (Inventariante)',
-    observacoesTranscritas: 'Declarado nos autos como oficial habilitado no concerto das rodas de água e moendas do cafezal na Fazenda do Retiro. Juiz louvou sua avaliação pela elevada perícia mecânica.',
-    fonteArquivistica: 'Arquivo Histórico Municipal de Machado - Caixa 12, Autos nº 03',
-    statusCuradoria: 'Aprovado',
-    pesquisadorResponsavel: 'Prof. Juliano Gregório (IFSULDEMINAS)',
-    criadoEm: '2026-02-10T14:30:00Z',
-    atualizadoEm: '2026-03-01T10:15:00Z'
-  },
-  {
-    id: 'doc-002',
-    codigoReferencia: 'MCH-INV-1854-001-B',
-    tipoDocumento: 'Inventário Post-Mortem',
-    dataRegistro: '1854-06-18',
-    ano: 1854,
-    localRegistro: 'Vila da Conceição do Machado',
-    comarca: 'Machado (MG)',
-    cartorioOuParoquia: '1º Ofício de Notas e Órfãos',
-    nomeEscravizado: 'Benedita Mina',
-    idade: 26,
-    sexo: 'Feminino',
-    naturalidade: 'Costa da Mina (África Ocidental)',
-    oficio: 'Cozinheira, quitandeira e rendeira',
-    estadoSaude: 'Boa compleição, com marcas sutis de bexigas passadas',
-    valorReis: '1:400$000',
-    nomeProprietario: 'Capitão Joaquim José de Souza e Silva',
-    papelProprietario: 'Inventariado',
-    nomeOutraParte: 'Antônio de Souza e Silva (Herdeiro)',
-    observacoesTranscritas: 'Mãe do menor Bernardo, de idade de dous anos. O Curador Geral de Órfãos requereu que mãe e filho fossem mantidos inseparáveis no mesmo quinhão de herança, sob pena de nulidade da partilha.',
-    fonteArquivistica: 'Arquivo Histórico Municipal de Machado - Caixa 12, Autos nº 03',
-    statusCuradoria: 'Aprovado',
-    pesquisadorResponsavel: 'Profa. Dra. Elena Vasconcelos',
-    criadoEm: '2026-02-10T14:35:00Z'
-  },
-  {
-    id: 'doc-003',
-    codigoReferencia: 'MCH-INV-1862-014-A',
-    tipoDocumento: 'Inventário Post-Mortem',
-    dataRegistro: '1862-11-04',
-    ano: 1862,
-    localRegistro: 'Termo de Machado',
-    comarca: 'Machado (MG)',
-    cartorioOuParoquia: '2º Ofício Judicial de Machado',
-    nomeEscravizado: 'Ignácio Cabinda',
-    idade: 45,
-    sexo: 'Masculino',
-    naturalidade: 'Cabinda (África Central)',
-    oficio: 'Feitor de roça e ferrador de bestas',
-    estadoSaude: 'Magro, enxuto de carnes, vista cansada',
-    valorReis: '900$000',
-    nomeProprietario: 'Tenente-Coronel Bento Alves Taveira',
-    papelProprietario: 'Inventariado',
-    nomeOutraParte: 'Dona Anna Clara de Rezende (Inventariante)',
-    observacoesTranscritas: 'Possui marcas corporais características de sua nação de origem. Reconhecido pela habilidade no trato com muares de carga.',
-    fonteArquivistica: 'Arquivo Judiciário da Comarca de Machado - Livro 4B, fls. 52',
-    statusCuradoria: 'Aprovado',
-    pesquisadorResponsavel: 'Prof. Juliano Gregório (IFSULDEMINAS)',
-    criadoEm: '2026-02-12T09:20:00Z'
-  },
-  {
-    id: 'doc-004',
-    codigoReferencia: 'MCH-CV-1865-042',
-    tipoDocumento: 'Escritura de Compra e Venda',
-    dataRegistro: '1865-05-14',
-    ano: 1865,
-    localRegistro: 'Cartório do 1º Tabelionato',
-    comarca: 'Machado (MG)',
-    cartorioOuParoquia: 'Cartório de Paz e Notas do Termo de Machado',
-    nomeEscravizado: 'Luiz',
-    idade: 22,
-    sexo: 'Masculino',
-    naturalidade: 'Pouso Alegre (MG)',
-    oficio: 'Carroceiro e campeiro',
-    estadoSaude: 'Perfeita saúde e destreza física',
-    valorReis: '1:500$000',
-    nomeProprietario: 'Tenente João Batista Pereira',
-    papelProprietario: 'Vendedor',
-    nomeOutraParte: 'Alferes Thomaz de Aquino e Castro (Comprador)',
-    observacoesTranscritas: 'Alienado com quitação dada pelo vendedor. Recolhido o competente imposto de Meia-Sisa na Coletoria de Rendas Gerais de Machado sob conhecimento nº 89.',
-    fonteArquivistica: 'Livro de Notas nº 11, fls. 78v - Cartório de Registro Civil e Notas de Machado',
-    statusCuradoria: 'Aprovado',
-    pesquisadorResponsavel: 'Pesquisador Associado Marcos Trindade',
-    criadoEm: '2026-02-14T11:00:00Z'
-  },
-  {
-    id: 'doc-005',
-    codigoReferencia: 'ALF-ALF-1868-011',
-    tipoDocumento: 'Carta de Alforria',
-    dataRegistro: '1868-08-15',
-    ano: 1868,
-    localRegistro: 'Vila de Machado',
-    comarca: 'Machado (MG)',
-    cartorioOuParoquia: 'Cartório do Termo de Machado',
-    nomeEscravizado: 'Maria Antônia de Jesus',
-    idade: 35,
-    sexo: 'Feminino',
-    naturalidade: 'Crioula do Sul de Minas',
-    oficio: 'Doceira e quitandeira',
-    estadoSaude: 'Boa compleição',
-    valorReis: '800$000',
-    nomeProprietario: 'Dona Emerenciana Constança da Silveira',
-    papelProprietario: 'Concedente de Alforria',
-    nomeOutraParte: 'Própria alforriada (Auto-resgate)',
-    observacoesTranscritas: 'Alforria onerosa (coartação). A liberta exibiu a quantia de oitocentos mil réis em notas do Tesouro Nacional, acumulada através de suas economias de quitandas.',
-    fonteArquivistica: 'Livro de Notas nº 07, fls. 12v - Termo de Machado',
-    statusCuradoria: 'Aprovado',
-    pesquisadorResponsavel: 'Prof. Juliano Gregório (IFSULDEMINAS)',
-    criadoEm: '2026-02-15T16:45:00Z'
-  }
-];
+interface AuthRequest extends Request {
+  usuario?: { id: string; email: string; papel: 'Coordenador' | 'Pesquisador' };
+}
 
-// Endpoint: GET /api/documentos
+function autenticar(req: AuthRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Autorização necessária. Forneça o token.' });
+    return;
+  }
+  try {
+    const decoded = jwt.verify(authHeader.slice(7), JWT_SECRET) as {
+      id: string;
+      email: string;
+      papel: 'Coordenador' | 'Pesquisador';
+    };
+    req.usuario = decoded;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Token inválido ou expirado.' });
+  }
+}
+
+function apenasCoordenador(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!req.usuario || req.usuario.papel !== 'Coordenador') {
+    res.status(403).json({ error: 'Acesso restrito ao Coordenador do projeto.' });
+    return;
+  }
+  next();
+}
+
+// ---------- DOCUMENTOS ----------
 app.get('/api/documentos', (req: Request, res: Response) => {
   const {
     nomeEscravizado,
@@ -185,80 +105,66 @@ app.get('/api/documentos', (req: Request, res: Response) => {
     limite = '10'
   } = req.query;
 
-  let filtrados = [...documentos];
+  const condicoes: string[] = [];
+  const params: Record<string, string | number> = {};
 
-  if (nomeEscravizado && typeof nomeEscravizado === 'string') {
-    const termo = nomeEscravizado.toLowerCase().trim();
-    filtrados = filtrados.filter(d => d.nomeEscravizado.toLowerCase().includes(termo));
+  if (nomeEscravizado && typeof nomeEscravizado === 'string' && nomeEscravizado.trim()) {
+    condicoes.push('LOWER(nomeEscravizado) LIKE @nomeEscravizado');
+    params.nomeEscravizado = `%${nomeEscravizado.toLowerCase().trim()}%`;
   }
-
-  if (nomeProprietario && typeof nomeProprietario === 'string') {
-    const termo = nomeProprietario.toLowerCase().trim();
-    filtrados = filtrados.filter(d => 
-      d.nomeProprietario.toLowerCase().includes(termo) || 
-      (d.nomeOutraParte && d.nomeOutraParte.toLowerCase().includes(termo))
-    );
+  if (nomeProprietario && typeof nomeProprietario === 'string' && nomeProprietario.trim()) {
+    condicoes.push('(LOWER(nomeProprietario) LIKE @nomeProprietario OR LOWER(nomeOutraParte) LIKE @nomeProprietario)');
+    params.nomeProprietario = `%${nomeProprietario.toLowerCase().trim()}%`;
   }
-
   if (tipoDocumento && typeof tipoDocumento === 'string' && tipoDocumento !== 'Todos') {
-    filtrados = filtrados.filter(d => d.tipoDocumento === tipoDocumento);
+    condicoes.push('tipoDocumento = @tipoDocumento');
+    params.tipoDocumento = tipoDocumento;
   }
-
   if (localidade && typeof localidade === 'string' && localidade !== 'Todas') {
-    const termo = localidade.toLowerCase().trim();
-    filtrados = filtrados.filter(d => 
-      d.localRegistro.toLowerCase().includes(termo) || 
-      d.comarca.toLowerCase().includes(termo)
-    );
+    condicoes.push('(LOWER(localRegistro) LIKE @localidade OR LOWER(comarca) LIKE @localidade)');
+    params.localidade = `%${localidade.toLowerCase().trim()}%`;
   }
-
   if (anoInicio) {
     const inicio = Number(anoInicio);
-    if (!isNaN(inicio)) filtrados = filtrados.filter(d => d.ano >= inicio);
+    if (!isNaN(inicio)) {
+      condicoes.push('ano >= @anoInicio');
+      params.anoInicio = inicio;
+    }
   }
-
   if (anoFim) {
     const fim = Number(anoFim);
-    if (!isNaN(fim)) filtrados = filtrados.filter(d => d.ano <= fim);
+    if (!isNaN(fim)) {
+      condicoes.push('ano <= @anoFim');
+      params.anoFim = fim;
+    }
   }
-
   if (status && typeof status === 'string' && status !== 'Todos') {
-    filtrados = filtrados.filter(d => d.statusCuradoria === status);
+    condicoes.push('statusCuradoria = @status');
+    params.status = status;
   }
 
-  filtrados.sort((a, b) => b.ano - a.ano);
-
-  const numPagina = Math.max(1, Number(pagina));
-  const numLimite = Math.max(1, Number(limite));
-  const total = filtrados.length;
-  const totalPaginas = Math.ceil(total / numLimite) || 1;
+  const where = condicoes.length > 0 ? `WHERE ${condicoes.join(' AND ')}` : '';
+  const numPagina = Math.max(1, Number(pagina) || 1);
+  const numLimite = Math.max(1, Math.min(100, Number(limite) || 10));
   const offset = (numPagina - 1) * numLimite;
-  const paginados = filtrados.slice(offset, offset + numLimite);
 
-  res.json({
-    total,
-    pagina: numPagina,
-    limite: numLimite,
-    totalPaginas,
-    documentos: paginados
-  });
+  const total = (db.prepare(`SELECT COUNT(*) as total FROM documentos ${where}`).get(params) as { total: number }).total;
+  const totalPaginas = Math.ceil(total / numLimite) || 1;
+  const rows = db
+    .prepare(`SELECT * FROM documentos ${where} ORDER BY ano DESC, nomeEscravizado ASC LIMIT @limite OFFSET @offset`)
+    .all({ ...params, limite: numLimite, offset });
+
+  res.json({ total, pagina: numPagina, limite: numLimite, totalPaginas, documentos: rows });
 });
 
-// Endpoint: POST /api/documentos (Requer autenticação Bearer)
-app.post('/api/documentos', (req: Request, res: Response) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Autorização necessária. Forneça o token de pesquisador.' });
-    return;
-  }
-
+app.post('/api/documentos', autenticar, (req: Request, res: Response) => {
   const payload = req.body;
   if (!payload.nomeEscravizado || !payload.tipoDocumento || !payload.nomeProprietario) {
     res.status(400).json({ error: 'Campos obrigatórios ausentes: nome do escravizado, tipo de documento e proprietário.' });
     return;
   }
 
-  const novoDoc: DocServidor = {
+  const novoDoc = {
     id: `doc-${Date.now()}`,
     codigoReferencia: payload.codigoReferencia || `MCH-DOC-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
     tipoDocumento: payload.tipoDocumento,
@@ -268,7 +174,7 @@ app.post('/api/documentos', (req: Request, res: Response) => {
     comarca: payload.comarca || 'Machado (MG)',
     cartorioOuParoquia: payload.cartorioOuParoquia || 'Ofício de Notas de Machado',
     nomeEscravizado: payload.nomeEscravizado,
-    idade: payload.idade ? Number(payload.idade) : undefined,
+    idade: payload.idade ? Number(payload.idade) : null,
     sexo: payload.sexo || 'Não especificado',
     naturalidade: payload.naturalidade || 'Não declarada',
     oficio: payload.oficio || 'Não informado',
@@ -276,7 +182,7 @@ app.post('/api/documentos', (req: Request, res: Response) => {
     valorReis: payload.valorReis || 'Não informado',
     nomeProprietario: payload.nomeProprietario,
     papelProprietario: payload.papelProprietario || 'Proprietário',
-    nomeOutraParte: payload.nomeOutraParte,
+    nomeOutraParte: payload.nomeOutraParte || '',
     observacoesTranscritas: payload.observacoesTranscritas || '',
     fonteArquivistica: payload.fonteArquivistica || 'Arquivo Histórico Municipal de Machado',
     statusCuradoria: 'Pendente',
@@ -284,63 +190,154 @@ app.post('/api/documentos', (req: Request, res: Response) => {
     criadoEm: new Date().toISOString()
   };
 
-  documentos.unshift(novoDoc);
+  db.prepare(`
+    INSERT INTO documentos (
+      id, codigoReferencia, tipoDocumento, dataRegistro, ano,
+      localRegistro, comarca, cartorioOuParoquia, nomeEscravizado,
+      idade, sexo, naturalidade, oficio, estadoSaude, valorReis,
+      nomeProprietario, papelProprietario, nomeOutraParte,
+      observacoesTranscritas, fonteArquivistica, statusCuradoria,
+      pesquisadorResponsavel, criadoEm
+    ) VALUES (
+      @id, @codigoReferencia, @tipoDocumento, @dataRegistro, @ano,
+      @localRegistro, @comarca, @cartorioOuParoquia, @nomeEscravizado,
+      @idade, @sexo, @naturalidade, @oficio, @estadoSaude, @valorReis,
+      @nomeProprietario, @papelProprietario, @nomeOutraParte,
+      @observacoesTranscritas, @fonteArquivistica, @statusCuradoria,
+      @pesquisadorResponsavel, @criadoEm
+    )
+  `).run(novoDoc);
+
   res.status(201).json(novoDoc);
 });
 
-// Endpoint: PATCH /api/documentos/:id/status
-app.patch('/api/documentos/:id/status', (req: Request, res: Response) => {
+app.patch('/api/documentos/:id/status', autenticar, apenasCoordenador, (req: Request, res: Response) => {
   const { id } = req.params;
   const { status } = req.body;
-
-  const doc = documentos.find(d => d.id === id);
-  if (!doc) {
+  const existente = db.prepare('SELECT id FROM documentos WHERE id = ?').get(id);
+  if (!existente) {
     res.status(404).json({ error: 'Documento histórico não encontrado.' });
     return;
   }
-
-  doc.statusCuradoria = status;
-  doc.atualizadoEm = new Date().toISOString();
-  res.json(doc);
+  db.prepare('UPDATE documentos SET statusCuradoria = ?, atualizadoEm = ? WHERE id = ?').run(
+    status,
+    new Date().toISOString(),
+    id
+  );
+  res.json(db.prepare('SELECT * FROM documentos WHERE id = ?').get(id));
 });
 
-// Endpoint: POST /api/auth/login
+// ---------- AUTH ----------
 app.post('/api/auth/login', (req: Request, res: Response) => {
   const { email, senha } = req.body;
-
   if (!email || !senha) {
     res.status(400).json({ error: 'E-mail institucional e senha são obrigatórios.' });
     return;
   }
 
-  // Permite autenticação para pesquisadores credenciados
-  const usuario = {
-    id: 'usr-ifsuldminas-01',
-    nome: email.includes('juliano') ? 'Prof. Juliano Gregório' : 'Pesquisador(a) Institucional',
-    email,
-    instituicao: 'IFSULDEMINAS Campus Machado / Secretaria de Cultura e Turismo de Machado',
-    papel: 'Pesquisador' as const,
-    token: `jwt_token_${Buffer.from(email).toString('base64')}_${Date.now()}`
-  };
+  const usuario = db
+    .prepare('SELECT * FROM usuarios WHERE LOWER(email) = ? AND ativo = 1')
+    .get(String(email).trim().toLowerCase()) as
+    | { id: string; nome: string; email: string; senhaHash: string; instituicao: string; papel: 'Coordenador' | 'Pesquisador' }
+    | undefined;
 
-  res.json(usuario);
-});
+  if (!usuario || !bcrypt.compareSync(String(senha), usuario.senhaHash)) {
+    res.status(401).json({ error: 'Credenciais inválidas.' });
+    return;
+  }
 
-// Endpoint: GET /api/estatisticas
-app.get('/api/estatisticas', (_req: Request, res: Response) => {
+  const token = jwt.sign(
+    { id: usuario.id, email: usuario.email, papel: usuario.papel },
+    JWT_SECRET,
+    { expiresIn: '8h' }
+  );
+
   res.json({
-    totalDocumentos: documentos.length,
-    inventarios: documentos.filter(d => d.tipoDocumento === 'Inventário Post-Mortem').length,
-    escrituras: documentos.filter(d => d.tipoDocumento === 'Escritura de Compra e Venda').length,
-    alforrias: documentos.filter(d => d.tipoDocumento === 'Carta de Alforria').length,
-    paroquiais: documentos.filter(d => d.tipoDocumento === 'Registro Paroquial').length,
-    periodoInicial: 1850,
-    periodoFinal: 1888,
-    comarcasPrincipais: ['Machado (MG)', 'Alfenas (MG)', 'Pouso Alegre (MG)', 'Caldas (MG)']
+    id: usuario.id,
+    nome: usuario.nome,
+    email: usuario.email,
+    instituicao: usuario.instituicao,
+    papel: usuario.papel,
+    token
   });
 });
 
-// Configuração do Vite middleware em desenvolvimento ou arquivos estáticos em produção
+// ---------- GESTÃO DE PESQUISADORES (EXCLUSIVO COORDENADOR) ----------
+app.get('/api/usuarios', autenticar, apenasCoordenador, (_req: Request, res: Response) => {
+  const usuarios = db
+    .prepare('SELECT id, nome, email, instituicao, papel, ativo, criadoEm FROM usuarios ORDER BY criadoEm DESC')
+    .all();
+  res.json(usuarios);
+});
+
+app.post('/api/usuarios', autenticar, apenasCoordenador, (req: Request, res: Response) => {
+  const { nome, email, senha, instituicao, papel = 'Pesquisador' } = req.body;
+  if (!nome || !email || !senha) {
+    res.status(400).json({ error: 'Nome, e-mail e senha são obrigatórios.' });
+    return;
+  }
+  const emailNorm = String(email).trim().toLowerCase();
+  const existe = db.prepare('SELECT id FROM usuarios WHERE LOWER(email) = ?').get(emailNorm);
+  if (existe) {
+    res.status(409).json({ error: 'Já existe um usuário cadastrado com este e-mail.' });
+    return;
+  }
+
+  const id = `usr-${Date.now()}`;
+  const senhaHash = bcrypt.hashSync(String(senha), 10);
+  const criadoEm = new Date().toISOString();
+  const instFinal = instituicao || 'IFSULDEMINAS Campus Machado / Grupo de Pesquisa em Cultura Material GPCM';
+  const papelFinal = papel === 'Coordenador' ? 'Coordenador' : 'Pesquisador';
+
+  db.prepare(`
+    INSERT INTO usuarios (id, nome, email, senhaHash, instituicao, papel, ativo, criadoEm)
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(id, String(nome).trim(), emailNorm, senhaHash, instFinal, papelFinal, criadoEm);
+
+  res.status(201).json({ id, nome, email: emailNorm, instituicao: instFinal, papel: papelFinal, ativo: 1, criadoEm });
+});
+
+app.delete('/api/usuarios/:id', autenticar, apenasCoordenador, (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  if (req.usuario?.id === id) {
+    res.status(400).json({ error: 'O coordenador não pode remover a própria conta.' });
+    return;
+  }
+  const result = db.prepare('DELETE FROM usuarios WHERE id = ?').run(id);
+  if (result.changes === 0) {
+    res.status(404).json({ error: 'Usuário não encontrado.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// ---------- ESTATÍSTICAS ----------
+app.get('/api/estatisticas', (_req: Request, res: Response) => {
+  const total = (db.prepare('SELECT COUNT(*) as c FROM documentos').get() as { c: number }).c;
+  const porTipo = db
+    .prepare('SELECT tipoDocumento, COUNT(*) as c FROM documentos GROUP BY tipoDocumento')
+    .all() as { tipoDocumento: string; c: number }[];
+  const periodo = db
+    .prepare('SELECT MIN(ano) as minAno, MAX(ano) as maxAno FROM documentos WHERE ano > 0')
+    .get() as { minAno: number; maxAno: number };
+  const comarcas = db
+    .prepare("SELECT DISTINCT comarca FROM documentos WHERE comarca IS NOT NULL AND comarca != '' ORDER BY comarca ASC")
+    .all() as { comarca: string }[];
+
+  const mapTipo = new Map(porTipo.map(t => [t.tipoDocumento, t.c]));
+
+  res.json({
+    totalDocumentos: total,
+    inventarios: mapTipo.get('Inventário Post-Mortem') || 0,
+    escrituras: mapTipo.get('Escritura de Compra e Venda') || 0,
+    alforrias: mapTipo.get('Carta de Alforria') || 0,
+    paroquiais: mapTipo.get('Registro Paroquial') || 0,
+    periodoInicial: periodo?.minAno || 1835,
+    periodoFinal: periodo?.maxAno || 1888,
+    comarcasPrincipais: comarcas.map(c => c.comarca)
+  });
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -360,7 +357,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Servidor Memória da Escravidão no Brasil ativo na porta ${PORT}`);
+    console.log(`Servidor Memória da Escravidão no Brasil ativo na porta ${PORT} (SQLite: ${dbPath})`);
   });
 }
 
